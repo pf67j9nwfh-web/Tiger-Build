@@ -1964,6 +1964,35 @@ static BOOL launchFinished = NO;
     [app replyToOpenOrPrint:NSApplicationDelegateReplySuccess];
 }
 
+static BOOL startedHidden = NO;
+
+- (void)showMainWindow
+{
+    if (![window isVisible] || [window isMiniaturized]) {
+        [window deminiaturize:nil];
+        [window makeKeyAndOrderFront:nil];
+        [window makeFirstResponder:input];
+    }
+}
+
+- (void)applicationDidUnhide:(NSNotification *)note
+{
+    (void)note;
+    if (startedHidden)
+        [self showMainWindow];
+    startedHidden = NO;
+}
+
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)app hasVisibleWindows:(BOOL)visible
+{
+    (void)app;
+    if (!visible || startedHidden) {
+        [self showMainWindow];
+        startedHidden = NO;
+    }
+    return NO;
+}
+
 - (void)applicationDidFinishLaunching:(NSNotification *)note
 {
     [TBMachine startDetection];
@@ -2004,10 +2033,16 @@ static BOOL launchFinished = NO;
         exit(0);
     }
     
-    [window makeKeyAndOrderFront:nil];
-    [NSApp activateIgnoringOtherApps:YES];
-    [window makeFirstResponder:input];
-    [window display];
+    /* Started hidden (the login item, or open -j): stay out of the way, as a program serving other computers through Commander. The window comes
+       when the person unhides the app or clicks it in the Dock (applicationDidUnhide:, applicationShouldHandleReopen:hasVisibleWindows:). */
+    if ([NSApp isHidden])
+        startedHidden = YES;
+    else {
+        [window makeKeyAndOrderFront:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+        [window makeFirstResponder:input];
+        [window display];
+    }
     [self startSudoBroker];
     [self checkSudoAtLaunch];
     [TBPricing start];

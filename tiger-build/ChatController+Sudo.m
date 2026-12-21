@@ -125,9 +125,59 @@ static BOOL keyAccepted(NSString *key)
     return NO;
 }
 
+/* "screenshot FILE": the picture is taken here, in the login session this app runs in. A program started over SSH on 10.5 and later has no window server
+   and gets a black picture. FILE must be a new name in a folder only this account can use. */
+static void answerScreenshot(int client, const char *file)
+{
+    NSString *path = [NSString stringWithUTF8String:file];
+    NSString *folder = [path stringByDeletingLastPathComponent];
+    struct stat st;
+    const char *bad = NULL;
+    if (![path hasPrefix:@"/"] || [path rangeOfString:@".."].length)
+        bad = "not a plain path";
+    else if (lstat([folder fileSystemRepresentation], &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != getuid() || (st.st_mode & 077))
+        bad = "the folder is not private to this account";
+    else if (lstat([path fileSystemRepresentation], &st) == 0)
+        bad = "the file exists";
+    if (!bad) {
+        /* With the display asleep screencapture succeeds and writes nothing: wake it (as a keystroke would) and try again */
+        int attempt;
+        for (attempt = 0; attempt < 3 && !bad; attempt++) {
+            NSTask *task = [[[NSTask alloc] init] autorelease];
+            if (attempt) {
+                UpdateSystemActivity(1);   /* UsrActivity */
+                sleep(2);
+            }
+            [task setLaunchPath:@"/usr/sbin/screencapture"];
+            [task setArguments:[NSArray arrayWithObjects:@"-x", path, nil]];
+            [task setStandardInput:[NSFileHandle fileHandleWithNullDevice]];
+            [task setStandardOutput:[NSFileHandle fileHandleWithNullDevice]];
+            [task setStandardError:[NSFileHandle fileHandleWithNullDevice]];
+            NS_DURING
+                [task launch];
+                [task waitUntilExit];
+                if ([task terminationStatus] != 0)
+                    bad = "screencapture failed";
+            NS_HANDLER
+                bad = "screencapture would not start";
+            NS_ENDHANDLER
+            if (!bad && lstat([path fileSystemRepresentation], &st) == 0 && st.st_size > 0)
+                break;
+            if (attempt == 2 && !bad)
+                bad = "the display is asleep or off";
+        }
+    }
+    if (bad) {
+        char line[160];
+        snprintf(line, sizeof line, "error: %s\n", bad);
+        write(client, line, strlen(line));
+    } else
+        write(client, "ok\n", 3);
+}
+
 static void answerCommander(int client)
 {
-    char request[128];
+    char request[512];
     ssize_t got = read(client, request, sizeof(request) - 1);
     const char *service = [kSudoService UTF8String];
     const char *account = [NSUserName() UTF8String];
@@ -138,6 +188,11 @@ static void answerCommander(int client)
     if (got <= 0 || getpeereid(client, &uid, &gid) != 0 || uid != getuid())
         return;
     request[got] = 0;
+    if (strncmp(request, "screenshot ", 11) == 0 && request[got - 1] == '\n') {
+        request[got - 1] = 0;
+        answerScreenshot(client, request + 11);
+        return;
+    }
     if (strncmp(request, "password ", 9) != 0 || request[got - 1] != '\n')
         return;
     request[got - 1] = 0;

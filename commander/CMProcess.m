@@ -1,4 +1,5 @@
 #import "CMCore.h"
+#import <sys/utsname.h>
 #import <ApplicationServices/ApplicationServices.h>
 #import <sys/stat.h>
 #import <sys/ioctl.h>
@@ -378,6 +379,12 @@ static NSString *sudoPassword(void)
     return line;
 }
 
+/* whether this account runs sudo without a password (not "sudo -v", which old versions refuse then too) */
+static BOOL sudoNeedsNoPassword(void)
+{
+    return system("/usr/bin/sudo -S -p \"\" /usr/bin/true </dev/null >/dev/null 2>&1") == 0;
+}
+
 /* (command to run, read end of a pipe holding the password or -1): the password reaches sudo through a file descriptor that is
    closed before the model's command starts, so it is in no command line, file or environment. */
 static NSString *withSudo(NSString *command, BOOL detach, int *pipeOut)
@@ -391,6 +398,8 @@ static NSString *withSudo(NSString *command, BOOL detach, int *pipeOut)
         CMFail(@"administrator (sudo) commands are off. A person can turn them on in Tiger Build: the Tools menu of the chat, Administrator (sudo). Do not try to work around this.");
     if (detach)
         CMFail(@"sudo cannot be used with detach. Run it in the foreground.");
+    if (sudoNeedsNoPassword())     /* NOPASSWD in sudoers: there is no password to hold, so neither the key nor Tiger Build is needed */
+        return command;
     password = sudoPassword();
     if ([password length] > 1000)
         CMFail(@"the saved administrator password is too long");
@@ -716,17 +725,72 @@ static NSData *fileBytes(NSString *path)
     return [NSData dataWithContentsOfFile:path];
 }
 
+/* Asks the running Tiger Build, which is in the login session, to take the picture; NO when it is not running. */
+static NSString *appScreenshotError = nil;
+
+static BOOL screenshotFromApp(NSString *png)
+{
+    NSString *path = sudoSocketPath();
+    int sock;
+    struct sockaddr_un addr;
+    struct timeval tv = {30, 0};
+    char buffer[200];
+    ssize_t got;
+    BOOL ok;
+    [appScreenshotError release];
+    appScreenshotError = nil;
+    if (access([path fileSystemRepresentation], F_OK) != 0)
+        return NO;
+    sock = socket(AF_UNIX, SOCK_STREAM, 0);
+    memset(&addr, 0, sizeof addr);
+    addr.sun_family = AF_UNIX;
+    strncpy(addr.sun_path, [path fileSystemRepresentation], sizeof addr.sun_path - 1);
+    setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    if (connect(sock, (struct sockaddr *)&addr, sizeof addr) != 0) {
+        close(sock);
+        return NO;
+    }
+    {
+        NSData *ask = [[NSString stringWithFormat:@"screenshot %@\n", png] dataUsingEncoding:NSUTF8StringEncoding];
+        write(sock, [ask bytes], [ask length]);
+    }
+    got = read(sock, buffer, sizeof buffer - 1);
+    close(sock);
+    ok = got >= 2 && strncmp(buffer, "ok", 2) == 0;
+    if (got >= 8 && strncmp(buffer, "error: ", 7) == 0) {
+        buffer[got] = 0;
+        appScreenshotError = [[[NSString stringWithUTF8String:buffer + 7] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]] copy];
+    }
+    return ok;
+}
+
+/* Over SSH on 10.5 and later there is no window server for this program: screencapture then succeeds with a black picture. */
+static BOOL noWindowServerHere(void)
+{
+    struct utsname u;
+    if (!getenv("SSH_CONNECTION") && !getenv("SSH_CLIENT"))
+        return NO;
+    return uname(&u) == 0 && atoi(u.release) >= 9;
+}
+
 id CMToolScreenshot(NSDictionary *args)
 {
     long long width = CMOptInteger(args, @"max_width", 1024);
     NSString *png = scratchPath(@"png"), *jpg = scratchPath(@"jpg");
     NSData *data;
-    int code;
+    int code = 0;
     struct stat st;
     if (width < 320) width = 320;
     if (width > 2048) width = 2048;
     @try {
-        code = CMRunProgram([NSArray arrayWithObjects:@"/usr/sbin/screencapture", @"-x", png, nil], nil, 20, nil, NULL);
+        if (screenshotFromApp(png))
+            code = 0;
+        else if (appScreenshotError)
+            CMFail(@"Tiger Build could not take the screenshot: %@", appScreenshotError);
+        else if (noWindowServerHere())
+            CMFail(@"cannot take a screenshot from an SSH session on this Mac (10.5 and later give it no screen). Tiger Build must be running in the login session of the person at this Mac; it can be hidden (Preferences, Commander: Open Tiger Build when I log in, hidden in the background). Start it there and try again.");
+        else
+            code = CMRunProgram([NSArray arrayWithObjects:@"/usr/sbin/screencapture", @"-x", png, nil], nil, 20, nil, NULL);
         if (code != 0 || stat([png fileSystemRepresentation], &st) != 0 || st.st_size == 0)
             CMFail(@"could not capture the screen. Someone must be logged in at this Mac, the display must be awake, and the command must be started from that login (not over SSH on 10.5 and later).");
         CMRunProgram([NSArray arrayWithObjects:@"/usr/bin/sips", @"-Z", [NSString stringWithFormat:@"%lld", width], @"-s", @"format", @"jpeg", @"-s", @"formatOptions", @"60", png, @"--out", jpg, nil], nil, 30, nil, NULL);

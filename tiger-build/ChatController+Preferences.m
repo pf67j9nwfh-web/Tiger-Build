@@ -558,7 +558,7 @@
 
     /* ---- Privacy ---- */
     tab = [self preferencesTab:@"Privacy" in:tabs];
-    y = 292;
+    y = 298;
     [self preferencesHeading:@"Lock" y:y inView:tab];
     y -= 36;
     button = [[[NSButton alloc] initWithFrame:NSMakeRect(16, y, 170, 28)] autorelease];
@@ -576,8 +576,8 @@
     [prefsFields setObject:button forKey:@"lock.auto"];
     y -= 20;
     [self preferencesNote:@"The lock hides Tiger Build behind a password (Chat, Lock Tiger Build). It keeps casual users out; it does not encrypt the chat files."
-        frame:NSMakeRect(34, y - 28, 502, 36) inView:tab];
-    y -= 66;
+        frame:NSMakeRect(34, y - 22, 502, 30) inView:tab];
+    y -= 44;
     [self preferencesHeading:@"Shortcuts" y:y inView:tab];
     y -= 28;
     button = [[[NSButton alloc] initWithFrame:NSMakeRect(16, y, 520, 20)] autorelease];
@@ -587,9 +587,9 @@
     [tab addSubview:button];
     [prefsFields setObject:button forKey:@"quickask.key"];
     y -= 20;
-    [self preferencesNote:@"Opens a small box for a one-off question that is sent in a new chat. Also in the Services menu of other applications: select text, then Services, Tiger Build (Ask, Add to Message, Summarize, Explain, Rewrite)."
-        frame:NSMakeRect(34, y - 28, 502, 36) inView:tab];
-    y -= 54;
+    [self preferencesNote:@"A small box for a one-off question, sent in a new chat. Also in the Services menu of other applications: select text, then Services, Tiger Build."
+        frame:NSMakeRect(34, y - 22, 502, 30) inView:tab];
+    y -= 40;
     [self preferencesHeading:@"Spotlight" y:y inView:tab];
     y -= 26;
     button = [[[NSButton alloc] initWithFrame:NSMakeRect(16, y, 520, 20)] autorelease];
@@ -599,9 +599,8 @@
     [tab addSubview:button];
     [prefsFields setObject:button forKey:@"spotlight.check"];
     y -= 20;
-    [self preferencesNote:@"Keeps one small file per chat (its title and words, not pictures or files) in Application Support, for Spotlight to index; a result opens the chat. "
-        @"Anyone who can search this Mac can find what is in them, and the lock does not hide that. Off removes the files."
-        frame:NSMakeRect(34, y - 28, 502, 36) inView:tab];
+    [self preferencesNote:@"One small file per chat (title and words only) for Spotlight; a result opens the chat. Anyone who can search this Mac can read them, and the lock does not hide that. Off removes the files."
+        frame:NSMakeRect(34, y - 32, 502, 40) inView:tab];
 
     /* ---- Commander ---- */
     tab = [self preferencesTab:@"Commander" in:tabs];
